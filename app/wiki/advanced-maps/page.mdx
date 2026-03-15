@@ -1,0 +1,479 @@
+import Box from 'components/Box'
+
+export const metadata = {
+    title: 'Advanced Maps',
+    description: 'Learn about some of the more advanced features of Kristal maps!',
+}
+
+# Advanced Maps
+
+<Box>
+
+Making maps in Kristal is \*awesome\*. But they can be **more** awesome if we use more of the amazing features that Kristal provides!
+
+Let's dive in to some cool features and details about the Map system!
+
+-- TODO: Must re-read every section... try to cut down on the wordier bits so people's heads don't explode
+-- TODO: Fix formatting consistency (currently: soggy pie)
+
+</Box>
+
+<Box>
+## Prerequisites
+
+This guide assumes you know the basics about maps already. If you don't, it's all covered on our [Designing a Map](/wiki/designing-a-map) page!
+
+<strong style={{color: 'aqua'}}>Pluey</strong> would be **disappointed** if you read any further without knowing what you were doing...
+
+</Box>
+
+<Box>
+## Map Properties
+
+Maps have a few custom properties that can be added to them. 
+
+You can access the custom properties panel for the map by selecting "Map" > "Map properties..." from the top ribbon.
+
+You can add the following as custom properties to your map by selecting the small plus icon at the bottom of the properties pane (this works the same way as Custom Properties for Events do): 
+
+- `name` - The name of the map. (shown on the save file)
+- `light` - Whether the map is a Light World map (defaults to `false`)
+- `music` - Name of the music track to play in the map (relative to `assets/music`)
+- `border` - Name of the border to display in this map (relative to `assets/sprites/borders`)
+
+</Box>
+
+<Box>
+## Map Layers
+---
+
+You should already be familiar with the concept of map layers. They store many different types of map data like tiles, markers, collision, and placed objects.
+
+The engine interprets what each layer in the map is **based on its name**. 
+
+In most cases, this works as a **prefix**, so you can have multiple layers of the same type. (e.g. An `objects_party` and `objects_enemies` are both be treated as `objects` layers, because they both begin with `objects`)
+
+Let's take a look at all the layers a map can have!
+
+---
+#### Tile Layer (Generic)
+
+- A Tile layer with no specific name will be treated as regular tiles.
+
+#### `battleborder` (Tile)
+
+- Only visible when the player is inside a *battle area*. 
+(We'll talk more about what "World Battles" are [later](#battle-areas).)
+
+#### `objects` (Object)
+
+- Objects layers are used for placing events into a map. As well as built-in Kristal events, any objects registered using `Game:registerEvent()` and legacy events in `scripts/world/events` can be spawned through this layer.
+- Either the `Class` and `Name` field of each object can be used to reference the ID of the event to spawn.
+
+#### `objects_party` (Object)
+
+- If an objects layer exists with this name, the party will always spawn on it.
+- If this layer does not exist, the first `objects` layer that exists above the `markers` layer spawns the party instead.
+
+#### `controllers` (Object)
+
+- Controller layers are used for placing controllers into a map. These are special events with no physical or visual representation as they're designed for controlling other objects, hence the name *controller*.
+- User-registered controllers should be stored in the `scripts/world/events/controllers` folder of the project.
+
+#### `collision` (Object)
+
+- The shapes on this layer will be used as the collision for this map.
+
+#### `enemycollision` (Object)
+
+- The shapes on this layer will be used as collision that only affects enemies ([ChaserEnemy](/wiki/api/ChaserEnemy)).
+- Enemies will still be affected by the collision of the `collision` layer, regardless of this layer's presence
+
+#### `markers` (Object)
+
+- The shapes on this layer can be used by events and code to reference specific positions or regions of a map. Each marker must be named.
+- Additionally, the world uses the `spawn` marker to determine where to place the party when the map is loaded from a savefile or a map is otherwise loaded without a spawn position.
+
+#### `paths` (Object)
+
+- The shapes on this layer have their perimeters interpreted as paths that can be referenced by events and code. Each path must be named.
+
+#### `battleareas` (Object)
+
+- When the player enters any object on this layer, it will cause them to enter a "World Battle". This causes the `battleborder` layer to become visible, and the world to darken.
+- (We'll talk more about what "World Battles" are [later](#battle-areas).)
+
+#### `blockcollision` (Object)
+
+- The shapes on this layer will be used as collision for the `pushblock` event.
+
+#### Image Layer
+
+Any layer using the Image type is treated as-is.
+
+</Box>
+
+<Box>
+## The Map Class
+
+In certain rooms, you might want special code to be running at certain times, or for other unique behaviour to happen that's specific to that map.
+
+You might consider managing this behaviour through something else (such as an Event) but the best way to do this is through the Map class.
+
+---
+
+Every time the player enters a room in-game, that map gets loaded into a new instance of the Map class. Normally, the engine just uses the default [Map](/wiki/api/Map) class, but we can override this for specific maps to use a custom extension of the class.
+
+This requires a little bit of setup... Make sure to follow these steps **very carefully**!
+
+Map files using the standard class are saved into the `scripts/world/maps` folder, as you should be aware. We'll refer to these files as the **"map data file"** from now on.
+
+Maps that want to use a custom map class need to be inside of their own **subfolder** of `maps`. The subfolder name becomes the map id for these maps.
+
+The map data file for each of these maps should reside in the subfolder, and should be named `data.lua` (and `data.tmx` for your Tiled copy).
+
+But here's the **important part**.
+
+If you're doing all of this in a **new map** (new here meaning that *you have not previously saved the map*), then you can follow the standard process you would use for this.
+
+HOWEVER.
+
+If you're setting this up in an **existing map**, *you must NOT attempt to manually move your map files around*. 
+
+Instead, you **must** open your map from it's **current location** in Tiled, and choose "Save as...", then save your map as `data.lua` in the new subfolder. The same goes for redoing your map's export location by selecting "Export As...".
+
+This process prompts Tiled to update the map's references to all of your other files (such as Tilesets).
+
+Once your map is saved in the subfolder, you should be safe to delete the old copy outside of the subfolder.
+
+---
+
+### Actually using the Map class
+
+Now we know how to prepare our maps for a custom map class, we can start actually using one. Luckily, this part is much easier.
+
+In your map's new subfolder, create a text file and name it `map.lua`. Inside, add this boilerplate:
+
+```lua
+local Map, super = Class(Map)
+
+function Map:load()
+    super.load(self)
+end
+
+return Map
+```
+
+You'll notice we're not using `Map:init()` here. While the function does exist, maps aren't fully loaded and the world state isn't ready at that point, so we use `load` instead.
+
+So, what now? Well, you could write whatever code you want to run in your map here. Overriding the [available functions of the map class](/wiki/api/Map) will help with that.
+
+But that's a bit vague. Luckily the next section is all about a feature that uses the Map class!
+
+</Box>
+
+<Box>
+## World Bullets
+
+World Bullets are... well, they're bullets... in the Overworld. *cricket noise*
+
+If you haven't read the above section on [the Map Class](#the-map-class), please do that first.
+
+---
+
+If you've already worked with bullets in battles, World Bullets aren't too dissimilar. If not, they're not too hard to grasp anyway. Let's take a look.
+
+There are two types of WorldBullet to know about. The first of these is the "Basic" bullet.
+
+The Basic bullet is a default WorldBullet that has no custom code. It can be given a sprite and movement, and is best for basic bullet patterns (as it's name suggests).
+
+The basic bullet can be spawned anywhere in the world using `Game.world:spawnBullet(sprite, x, y)`. This means it can be created by events, scripts, and the map itself.
+
+In a lot of cases, we want bullets to spawn in a specific location of a specific map, so let's use a map to spawn our bullet. It's a good thing we just learnt how to use them!
+
+In a map you want to try spawning bullets in, set up a new map class (or use the one you set up earlier). Then, define a `load` function if it's not alread there. If your map has no other code, it should look like this:
+
+```lua
+local Map, super = Class(Map)
+
+function Map:load()
+    super.load(self)
+end
+
+return Map
+```
+
+Next, we need to head over to our map in Tiled. Here's the map i'll be using:
+
+(Image needed (map needed too...........))
+
+We're in Tiled because it's time to add some new **markers**. These markers will pinpoint the spawn location of our bullets when we use them later.
+
+Before we put them down, it's worth noting that the bullets in our example will function like *raindrops*. We should choose a location to the north of a path for the best results.
+
+This location looks good to me:
+
+(Image)
+
+Let's add the marker! Make sure this one is a **Rectangle**, and mark out the area in which the bullets will spawn in with it.
+
+It also needs a name. So we'll call it **raindrops_spawn_area**:
+
+(Another Image)
+
+Before we go back to our map file to spawn the bullet, let's quickly go to our `objects` layer. On the area below the raindrop marker, plop down another rectangle that covers the whole path and call it `battlearea`, like so:
+
+(This is an Image)
+
+We'll get round to the purpose of this later...
+
+We're *almost* ready to spawn a bullet. Problem is, we just don't have a sprite! Fortunately, one happens to be lying about right below this paragraph:
+
+(Bullet image, plus note to SAVE the bullet into the project at a specific location)
+
+NOW we're ready to spawn a bullet. Return to your map's code.
+
+We want to work with `Map:load()` to get the spawn positions we laid out before. 
+
+All of a map's markers are contained in it's `markers` table, and the same is true of ours. We'll should get it's position and size:
+
+```lua
+function Map:load()
+    super.load(self)
+
+    local marker = self.markers["raindrops_spawn_area"] -- If we wanted to access our markers like this elsewhere, we could do `Game.world.map.markers["raindrops_spawn_area"]`. But since this *is* `Game.world.map`, we can do `self.markers` instead here.
+
+    local x = marker.x, 
+    local y = marker.y
+    local width = marker.width
+    local height = marker.height
+end
+```
+
+Now for the bullet spawning, we should add a timer handle before the end of the function. Maps have a built-in `Timer` under `self.timer`, so we can use that.
+
+The function we want to use here is `Timer:every(time, function)`. It will repeat a piece of code at the interval laid out by `time`, so we can spawn a lot of raindrops!
+
+The correct setup for this is below. We have our `time` set to `2/30`ths of a second, or 2 in-game frames (assuming we're at 30FPS):
+
+```lua
+self.timer:every(2/30, function () 
+
+end)
+```
+
+Inside the function of this timer we can spawn the bullets, so let's do it! Using the `spawnBullet` function we made earlier:
+
+```lua
+-- TODO
+```
+
+Take note of the `Game.world:inBattle()` check here. This is `true` when we're inside the `battlearea` we laid out earlier. You'll notice it's other effect when we test this.
+
+As a final touch, we need our bullets to move. We mentioned earlier that *custom* code isn't an option, but WorldBullets are Objects, which means they have some basic physics which we can use.
+
+Rain does one thing best - it drops! Let's give them some **gravity**:
+
+```lua
+-- TODO
+```
+
+With all the pieces put together, the map file should now look like this:
+
+```lua
+-- TODO
+-- To do? TODO??? What an insidious remark! This article would never be unfinished! 
+```
+
+Make sure everything has been **saved and exported**, then load the map ingame:
+
+(Moving image. (VIDEO?????))
+
+It works!
+
+---
+
+For a WorldBullet with particularly complex or special behaviour, or one that's used across multiple maps, you may want to use the other WorldBullet type: a custom WorldBullet.
+
+The difference here is fairly simple. In the project's `scripts/world/bullets` we can add files and put the following boilerplate in to create custom worldbullets:
+
+```lua
+-- TODO
+```
+
+Then, when we use `spawnBullet`, we can spawn these in instead of a basic bullet by putting in the bullet ID instead of a sprite.
+
+So, if our bullet file is called `raindrops.lua` then it will have the id `raindrops`. Therefore, we can spawn it with this:
+
+```lua
+-- TODO
+```
+
+To put custom bullets to the best use, you may want to check the list of functions on [WorldBullet](/wiki/api/WorldBullet) for overridable functions. These can change the standard behaviour of a WorldBullet, which may be important to certain bullet effects!
+
+</Box>
+
+<Box>
+## Battle Areas
+
+The world goes dark, and you can feel your very SOUL beating faster...
+
+What's happening? You're entering a **Battle area**, of course!
+
+---
+
+Battle areas are the sections of the world where the map darkens and the map's `battleborder` tiles becomes visible. They usually accompany world bullets or similar danger situations. For this reason, we'll call it a "**World Battle**". 
+
+To activate a World Battle, you have two options:
+
+- The most common method is to dedicate a region of the map to battle, using the `battleareas` object layer. If the player overlaps with any shape on this layer, the battle state will be toggled on until they leave it.
+- Alternatively, World Battles can be activated by code. Calling `Game.world:setBattle(state)` will change the state accordingly, but **this will not override an active battle from the aforementioned battle areas in the map**.
+
+Additionally, you'll need to make a tile layer called `battleborder` if you want to create the purple overlay that comes with these battles. The tiles here will automatically become visible while the player is in battle.
+
+</Box>
+
+<Box>
+## Enemies
+
+"Battle area this, Battle area that, where's the REAL battles!?"
+
+Okay, okay... we'll talk about ENEMIES. 
+
+---
+
+Enemies are a built-in map object called `ChaserEnemy`, and you should be familiar with what an Event is already, they're very similar.
+
+As you would place down an event, you can also place down an enemy in a map by calling an object `enemy`:
+
+(An image. there is definitely an image here)
+
+Next, head over to it's **Custom Properties** pane.
+
+There's a few basics that every enemy needs:
+
+- `actor` (string), which will control how the enemy appears in the world.
+- `encounter` (string), which will set the encounter that this enemy starts.
+
+Additionally, you may want the `group` property if you have multiple enemies intended to represent the same encounter:
+
+- `group` (string or integer), which can be used to group enemies by having them use the same value for `group`. When an enemy is defeated, any enemies in the room with a matching `group` are also cleared.
+
+There's also a lot of other properties! If you head to the API Reference you can see a description of [all ChaserEnemy properties](/wiki/api/ChaserEnemy). 
+
+---
+### Chasing
+
+Now, let's talk about CHASING.
+
+To make an enemy chase the player, you must first **enable chasing**, using this property:
+
+- `chase` (boolean), which allows the enemy to chase the player if true.
+
+Now let's go take another look at our enemy:
+
+(A video. definitely)
+
+So, this is how our enemy chases us with default parameters.
+
+We can tweak this with these two properties:
+
+- `chasedist` (float), which is how far away the enemy can spot the player from. The enemy also needs a clear line of sight to the player within this range to start chasing. (Defaults to `200`)
+- `chasespeed` (float), which is how fast the enemy will chase the player. (Defaults to `9`)
+
+You can also read about more complex chase properties on the API reference. If none of those properties suit your needs, you can also [hook](/wiki/hooks) `ChaserEnemy:chaseMovement()` to extend the enemy chasing logic for your project.
+
+#### Enemy Collision
+
+Enemies abide by regular map collision while chasing, but you can also create collision exclusively for them with an `enemycollision` layer.
+
+Once the layer is created, it can be set up the same way as the standard collision layer.
+
+If you want to make an enemy **ignore all collision**, you can also give it **noclip**. This has to be done through code, by setting the `noclip` variable on those enemies to `true`.
+
+---
+### Pacing
+
+Now, let's talk about PACING.
+
+Pacing is what an enemy can do when it's not CHASING anything.
+
+To add pacing to an enemy, the `pacetype` (string) property must be set to a recognised pacing type. Furthermore, you'll need to set some additional properties specific to the pacing chosen.
+
+Kristal has some built-in pacing types:
+
+- `swing`, which makes enemies swing back and forth along a line.
+- - `swinglength` (float) controls the length of this line. The placement of the enemy determines the centre of the line. (Defaults to `400`)
+- - `swingdiv` (float) controls the speed of swinging. This functions inversely, so a higher divisor will result in a lower swing speed. (Defaults to `24`) 
+
+- `wander`, which makes enemies walk to specific point on the map in a fixed order.
+- `randomwander`, which makes enemies walk between specific points on the map in a random order.
+- - `paceinterval` (float) controls the number of frames an enemy will wait for when it reaches it's wandering target before moving again. (Defaults to `24` frames)
+- - `marker` (string, property list) lists all of the points the enemy will wander to. They must be **markers**. In `wander`, the enemy will follow `marker1`, `marker2`, `marker3` etc. With `randomwander`, it will choose at random.
+- - `pacereturn` (boolean) will make the enemy wander back to it's spawn position before moving to the another marker. This is `true` by default. 
+- - `pacespeed` (float) decides the speed of the enemy while wandering between points. (Defaults to `2`)
+
+-- Note: Check that this formatting isn't Garbage (it probably is)
+-- Note: also check whether property lists are explained anywhere
+
+These are all handled inside of the `ChaserEnemy:paceMovement()` function. By hooking `paceMovement`, you can extend pacing logic to add behaviour for more `pacetype`s in your project.
+
+---
+### Paths
+
+Instead of having your enemy pace around, you can also have it loop around a set path. This can be controlled with these properties:
+
+- `path` (string), The name of a path in the current map for the enemy to follow.
+- `pathspeed` (float), which decides the speed at which the enemy travels along the path.
+- `progress` (float), which decides where the enemy starts on the path. Ranges from `0` (0%) to `1` (100%).
+
+</Box>
+
+<Box>
+## The World Tool
+
+When creating lots of maps, you might find it tedious to constantly navigate between them using only the file names or the tabs along the top of the Tiled window.
+
+Luckily, there's a handy feature in Tiled that makes working with multiple maps much easier by allowing us to see all of them at once. This is the **World** tool.
+
+A Tiled World is automatically created for every mod, and sits inside `scripts/world/`, like so:
+
+(Imagine an image of `template.world` is here)
+
+You can open this world up in Tiled by selecting World along the top ribbon and then choosing "Load World" and loading the file.
+
+This world contains the two template maps, `room1` and `room2` by default. But if you're reading this, you've probably deleted them already...
+
+However, if both maps were present, you'd see this when the World opens:
+
+(Image of the template world with the two template maps)
+
+Great! Now we can see multiple maps side by side. The map we're currently editing is indicated by being lighter than all of the other maps.
+
+Clicking on any of the other maps will change the focus to that map instead!
+
+---
+### Adding maps to the world
+
+Adding maps to the world is very easy!
+
+When a world is loaded, the World Tool becomes selectable among the map tools. The icon resembles a globe with an arrow through it.
+
+If you select this on a map not in a currently loaded world, then the second tool of the world's sub-tools (the three rightmost icons on the toolbar) should turn green.
+
+If you click on this asterisk, you should get the option to add your current map to `template.world`. Click that, and it's done!
+
+You can repeat this process for all the maps you have to add them all to the world. Each time you add a map, you should see all the others you've added appear alongside it.
+
+You can drag your maps around to rearrange them from their default layout while the World tool is selected. Arranging them to be aligned by their transitions should give you the clearest arrangement. (See the template world above if you want a visual example.)
+
+If you need to remove a map from the world for any reason, that can be done with the third sub-tool (it looks like an isometric tile, or a squashed diamond).
+
+---
+### "How does this affect my project?"
+
+It doesn't! The world tool only affects the Tiled editor, which means you can use it however you want within Tiled's own capabilities.
+
+You don't have to use the world tool at all either, but it should make map making more manageable. (Horrific. Stop alliterating accidentally)
+
+</Box>
